@@ -1,9 +1,9 @@
-// Solver for Holed N-Queens using Backtracking with Bitmask optimization.
-// Algorithm: Same as Normal backtracking with bitmask, but additionally
-// mask out hole cells so queens can never be placed on them.
-// Attacks pass through holes (holes do NOT block attacks).
+// Optimized solver for Holed N-Queens using Backtracking + Bitmask.
 //
-// Complexity: O(N!) worst case, pruned by bitmask + hole masking.
+// Same as Normal but holes are pre-computed as per-row bitmasks.
+// Queens cannot be placed on holes, but attacks pass through them.
+//
+// Optimizations: fixed C-array, reserve, std::move return.
 #include <vector>
 #include <string>
 
@@ -12,25 +12,23 @@
 namespace {
 
 int n_;
+int queens_[13];
+int holeMask_[13];
 std::vector<std::vector<int>> solutions_;
-std::vector<int> queens_;
-std::vector<int> holeMask_;  // holeMask_[row] = bitmask of holes in that row
 
 void solve(int row, int cols, int diag1, int diag2) {
     if (row == n_) {
-        solutions_.push_back(queens_);
+        solutions_.emplace_back(queens_, queens_ + n_);
         return;
     }
 
-    // available columns = all columns minus (taken cols | taken diags | holes)
     int available = ((1 << n_) - 1) & ~(cols | diag1 | diag2 | holeMask_[row]);
 
     while (available) {
         int bit = available & (-available);
-        available &= available - 1;
+        available ^= bit;
 
-        int col = __builtin_ctz(bit);
-        queens_[row] = col;
+        queens_[row] = __builtin_ctz(bit);
 
         solve(row + 1,
               cols  | bit,
@@ -44,21 +42,16 @@ void solve(int row, int cols, int diag1, int diag2) {
 std::vector<std::vector<int>> solveHoles(int n, const std::vector<std::string>& grid) {
     n_ = n;
     solutions_.clear();
-    queens_.assign(n, 0);
-    holeMask_.assign(n, 0);
+    solutions_.reserve(15000);
 
-    // Build hole bitmask for each row
     for (int r = 0; r < n; ++r) {
         int mask = 0;
-        for (int c = 0; c < n; ++c) {
-            if (grid[r][c] == 'H') {
-                mask |= (1 << c);
-            }
-        }
+        for (int c = 0; c < n; ++c)
+            if (grid[r][c] == 'H') mask |= (1 << c);
         holeMask_[r] = mask;
     }
 
     solve(0, 0, 0, 0);
 
-    return solutions_;
+    return std::move(solutions_);
 }

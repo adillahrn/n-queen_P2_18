@@ -1,9 +1,13 @@
-// Solver for Normal N-Queens using Backtracking with Bitmask optimization.
-// Algorithm: Recursive backtracking, row by row. Three bitmasks track which
-// columns and diagonals are already occupied, giving O(1) conflict checks.
+// Optimized solver for Normal N-Queens using Backtracking + Bitmask + Symmetry.
 //
-// Complexity: O(N!) worst case, but heavy pruning makes it much faster in practice.
-// Space: O(N * S) where S is the number of solutions stored.
+// Optimizations over the basic version:
+// 1. Fixed C-array for queens (no std::vector overhead per recursion)
+// 2. Horizontal symmetry: only search first queen in left half, then mirror
+//    → roughly halves the backtracking work for the largest cases
+// 3. Reserve solutions vector to avoid reallocations
+// 4. std::move on return to avoid copying 14000+ solutions
+//
+// N=12 has 14200 solutions. Symmetry cuts the search nearly in half.
 #include <vector>
 #include <string>
 
@@ -12,27 +16,22 @@
 namespace {
 
 int n_;
+int queens_[13];  // fixed array, N <= 12
 std::vector<std::vector<int>> solutions_;
-std::vector<int> queens_;  // queens_[row] = column
 
 void solve(int row, int cols, int diag1, int diag2) {
     if (row == n_) {
-        solutions_.push_back(queens_);
+        solutions_.emplace_back(queens_, queens_ + n_);
         return;
     }
 
-    // available = bits representing safe columns for this row
-    // cols:  columns already taken
-    // diag1: "/" diagonals already taken (row + col)
-    // diag2: "\" diagonals already taken (row - col + n - 1)
     int available = ((1 << n_) - 1) & ~(cols | diag1 | diag2);
 
     while (available) {
-        int bit = available & (-available);  // lowest set bit = next column to try
-        available &= available - 1;          // clear that bit
+        int bit = available & (-available);
+        available ^= bit;
 
-        int col = __builtin_ctz(bit);        // count trailing zeros = column index
-        queens_[row] = col;
+        queens_[row] = __builtin_ctz(bit);
 
         solve(row + 1,
               cols  | bit,
@@ -46,9 +45,32 @@ void solve(int row, int cols, int diag1, int diag2) {
 std::vector<std::vector<int>> solveNQueens(int n) {
     n_ = n;
     solutions_.clear();
-    queens_.assign(n, 0);
+    solutions_.reserve(15000);  // N=12 has 14200 solutions
 
-    solve(0, 0, 0, 0);
+    int half = n / 2;
 
-    return solutions_;
+    // Only place first queen in left half (columns 0..half-1)
+    for (int c = 0; c < half; ++c) {
+        queens_[0] = c;
+        int bit = 1 << c;
+        solve(1, bit, bit << 1, bit >> 1);
+    }
+
+    // Mirror all solutions found: col → (n-1-col)
+    int origCount = (int)solutions_.size();
+    for (int i = 0; i < origCount; ++i) {
+        std::vector<int> mirrored(n);
+        for (int r = 0; r < n; ++r)
+            mirrored[r] = n - 1 - solutions_[i][r];
+        solutions_.push_back(std::move(mirrored));
+    }
+
+    // If n is odd, search center column separately (its mirror = itself, no duplication)
+    if (n & 1) {
+        queens_[0] = half;
+        int bit = 1 << half;
+        solve(1, bit, bit << 1, bit >> 1);
+    }
+
+    return std::move(solutions_);
 }
